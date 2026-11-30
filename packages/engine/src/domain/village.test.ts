@@ -1,6 +1,7 @@
 import { brand } from "@clash/shared";
 import { describe, expect, it } from "vitest";
 import { createTestCatalog } from "../testing/fixtures.js";
+import { InMemoryBuildingCatalog } from "./building-definition.js";
 import { Grid } from "./grid.js";
 import { Village } from "./village.js";
 
@@ -107,5 +108,67 @@ describe("Village snapshot round-trip", () => {
       expect(rebuilt.value.wallCount).toBe(1);
       expect(rebuilt.value.toSnapshot()).toEqual(snapshot);
     }
+  });
+});
+
+describe("Village custom hitbox bounds", () => {
+  const def = (hitbox: ReadonlyArray<readonly [number, number]>) =>
+    new InMemoryBuildingCatalog([
+      { id: "odd", name: "Odd", category: "defense", width: 2, height: 2, minTier: 1, hitbox },
+    ]);
+
+  it("rejects a hitbox cell that would land off-grid even when bounds fit", () => {
+    const village = new Village(Grid.square(10), def([[-1, 0]]));
+    const placed = village.placeBuilding(building("b1", "odd", 0, 0));
+    expect(placed.ok).toBe(false);
+    if (!placed.ok) expect(placed.error.kind).toBe("OUT_OF_BOUNDS");
+    expect(village.buildingCount).toBe(0);
+    expect(village.occupantAt({ x: -1, y: 0 })).toBeUndefined();
+  });
+
+  it("rejects an oversized hitbox cell past the grid edge on placement and move", () => {
+    const village = new Village(Grid.square(10), def([[5, 0]]));
+    expect(village.placeBuilding(building("b1", "odd", 8, 0)).ok).toBe(false);
+    expect(village.placeBuilding(building("b2", "odd", 0, 0)).ok).toBe(true);
+    expect(village.transformBuilding(brand<"Building">("b2"), { x: 8, y: 0 }, 0).ok).toBe(false);
+    expect(village.getBuilding(brand<"Building">("b2"))?.position).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("Village multi-entity moves", () => {
+  it("shifts adjacent buildings into each other's vacated tiles", () => {
+    const village = makeVillage();
+    village.placeBuilding(building("a", "cannon", 10, 10));
+    village.placeBuilding(building("b", "cannon", 13, 10)); // directly right of a
+    const moved = village.moveEntities(
+      [
+        { id: brand<"Building">("a"), to: { x: 13, y: 10 } },
+        { id: brand<"Building">("b"), to: { x: 16, y: 10 } },
+      ],
+      [],
+    );
+    expect(moved.ok).toBe(true);
+    expect(village.occupantAt({ x: 13, y: 10 })).toBe("a");
+    expect(village.occupantAt({ x: 16, y: 10 })).toBe("b");
+    expect(village.occupantAt({ x: 10, y: 10 })).toBeUndefined();
+  });
+
+  it("rejects destinations that collide with an unselected occupant or each other", () => {
+    const village = makeVillage();
+    village.placeBuilding(building("a", "cannon", 10, 10));
+    village.placeBuilding(building("b", "cannon", 20, 20));
+    village.placeBuilding(building("c", "cannon", 30, 30));
+    const ontoC = village.moveEntities([{ id: brand<"Building">("a"), to: { x: 31, y: 31 } }], []);
+    expect(ontoC.ok).toBe(false);
+    const ontoEachOther = village.moveEntities(
+      [
+        { id: brand<"Building">("a"), to: { x: 5, y: 5 } },
+        { id: brand<"Building">("b"), to: { x: 6, y: 6 } },
+      ],
+      [],
+    );
+    expect(ontoEachOther.ok).toBe(false);
+    expect(village.occupantAt({ x: 10, y: 10 })).toBe("a");
+    expect(village.occupantAt({ x: 20, y: 20 })).toBe("b");
   });
 });

@@ -11,6 +11,7 @@ import { AddBuildingCommand } from "./commands/add-building.js";
 import { AddWallCommand } from "./commands/add-wall.js";
 import { MacroCommand } from "./commands/macro.js";
 import { MoveBuildingCommand } from "./commands/move-building.js";
+import { MoveSelectionCommand } from "./commands/move-selection.js";
 import { MoveWallCommand } from "./commands/move-wall.js";
 import { RemoveBuildingCommand } from "./commands/remove-building.js";
 import { RemoveWallCommand } from "./commands/remove-wall.js";
@@ -82,14 +83,13 @@ export class VillageEditor {
 
   /**
    * Move several buildings as one atomic, undoable gesture (e.g. dragging a
-   * multi-selection). Either every move applies or none does — a mid-batch
-   * failure rolls the whole thing back. An empty list is a successful no-op.
+   * multi-selection). The destination set is validated as a whole against
+   * occupancy excluding the moved buildings, so adjacent selected buildings
+   * can shift into each other's old tiles. Either every move applies or none
+   * does. An empty list is a successful no-op.
    */
   moveBuildings(moves: readonly { id: BuildingId; to: GridVec }[]): Result<void, EngineError> {
-    return this.#runBatch(
-      "Move buildings",
-      moves.map((m) => new MoveBuildingCommand({ id: m.id, to: m.to })),
-    );
+    return this.#runSelectionMove("Move buildings", moves, []);
   }
 
   moveWall(id: WallId, to: GridVec): Result<void, EngineError> {
@@ -136,17 +136,24 @@ export class VillageEditor {
 
   /**
    * Move a mixed set of buildings and walls in one atomic, undoable step
-   * (drag / arrow-nudge of a selection that can hold both kinds). Either every
-   * move applies or none does. An empty set is a successful no-op.
+   * (drag / arrow-nudge of a selection that can hold both kinds), validated
+   * against the final occupancy like {@link moveBuildings}. Either every move
+   * applies or none does. An empty set is a successful no-op.
    */
   moveEntities(
     buildingMoves: readonly { id: BuildingId; to: GridVec }[],
     wallMoves: readonly { id: WallId; to: GridVec }[],
   ): Result<void, EngineError> {
-    return this.#runBatch("Move selection", [
-      ...buildingMoves.map((m) => new MoveBuildingCommand({ id: m.id, to: m.to })),
-      ...wallMoves.map((m) => new MoveWallCommand({ id: m.id, to: m.to })),
-    ]);
+    return this.#runSelectionMove("Move selection", buildingMoves, wallMoves);
+  }
+
+  #runSelectionMove(
+    label: string,
+    buildings: readonly { id: BuildingId; to: GridVec }[],
+    walls: readonly { id: WallId; to: GridVec }[],
+  ): Result<void, EngineError> {
+    if (buildings.length === 0 && walls.length === 0) return ok(undefined);
+    return this.#history.execute(new MoveSelectionCommand({ label, buildings, walls }));
   }
 
   /** Run a list of commands as a single history entry (macro when >1). */
@@ -202,6 +209,27 @@ export class VillageEditor {
   }
 
   #context(): CommandContext {
-    return { village: this.#village, events: this.#events, ids: this.#ids };
+    return { village: this.#village, events: this.#events, ids: this.#uniqueIds() };
+  }
+
+  /**
+   * Wrap the injected id source so it never hands out an id already held by
+   * the current village. A loaded snapshot (e.g. an autosave restore) can
+   * contain ids the generator would otherwise produce again — `ent_1` after a
+   * reload — so colliding candidates are skipped rather than failing the next
+   * add with `DUPLICATE_ID`. Deterministic for a deterministic generator.
+   */
+  #uniqueIds(): IdGenerator {
+    const village = this.#village;
+    const source = this.#ids;
+    return {
+      next: () => {
+        let id = source.next();
+        while (village.getBuilding(id as BuildingId) || village.getWall(id as WallId)) {
+          id = source.next();
+        }
+        return id;
+      },
+    };
   }
 }

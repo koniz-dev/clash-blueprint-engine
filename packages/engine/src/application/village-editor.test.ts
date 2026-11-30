@@ -215,6 +215,114 @@ describe("VillageEditor batch operations", () => {
   });
 });
 
+describe("VillageEditor atomic selection moves", () => {
+  function ids(editor: VillageEditor) {
+    return {
+      buildings: editor.village.listBuildings().map((b) => b.id),
+      walls: editor.village.listWalls().map((w) => w.id),
+    };
+  }
+
+  it("translates adjacent buildings that overlap each other's old position", () => {
+    const editor = makeEditor();
+    editor.addBuilding("cannon", { x: 10, y: 10 });
+    editor.addBuilding("cannon", { x: 13, y: 10 }); // touching, to the right
+    const [a, b] = ids(editor).buildings;
+
+    // Shift right by 3: A lands exactly where B currently is.
+    const moved = editor.moveBuildings([
+      { id: a!, to: { x: 13, y: 10 } },
+      { id: b!, to: { x: 16, y: 10 } },
+    ]);
+    expect(moved.ok).toBe(true);
+    expect(editor.village.getBuilding(a!)?.position).toEqual({ x: 13, y: 10 });
+    expect(editor.village.getBuilding(b!)?.position).toEqual({ x: 16, y: 10 });
+    expect(editor.history.undoLabel).toBe("Move buildings");
+
+    editor.undo();
+    expect(editor.village.getBuilding(a!)?.position).toEqual({ x: 10, y: 10 });
+    expect(editor.village.getBuilding(b!)?.position).toEqual({ x: 13, y: 10 });
+    expect(editor.village.occupantAt({ x: 15, y: 10 })).toBe(b);
+
+    editor.redo();
+    expect(editor.village.getBuilding(a!)?.position).toEqual({ x: 13, y: 10 });
+    expect(editor.village.getBuilding(b!)?.position).toEqual({ x: 16, y: 10 });
+  });
+
+  it("translates a contiguous wall line along its own axis", () => {
+    const editor = makeEditor();
+    for (let x = 0; x < 4; x++) editor.addWall({ x, y: 0 });
+    const walls = ids(editor).walls;
+
+    const moved = editor.moveEntities(
+      [],
+      walls.map((id, i) => ({ id, to: { x: i + 1, y: 0 } })),
+    );
+    expect(moved.ok).toBe(true);
+    expect(editor.village.occupantAt({ x: 0, y: 0 })).toBeUndefined();
+    expect(editor.village.occupantAt({ x: 4, y: 0 })).toBe(walls[3]);
+
+    editor.undo();
+    walls.forEach((id, i) => expect(editor.village.getWall(id)?.position).toEqual({ x: i, y: 0 }));
+    editor.redo();
+    walls.forEach((id, i) =>
+      expect(editor.village.getWall(id)?.position).toEqual({ x: i + 1, y: 0 }),
+    );
+  });
+
+  it("moves a mixed selection where a building enters a selected wall's old tile", () => {
+    const editor = makeEditor();
+    editor.addWall({ x: 9, y: 10 }); // immediately left of the cannon
+    editor.addBuilding("cannon", { x: 10, y: 10 });
+    const [wall] = ids(editor).walls;
+    const [cannon] = ids(editor).buildings;
+
+    const moved = editor.moveEntities(
+      [{ id: cannon!, to: { x: 9, y: 10 } }],
+      [{ id: wall!, to: { x: 8, y: 10 } }],
+    );
+    expect(moved.ok).toBe(true);
+    expect(editor.village.occupantAt({ x: 9, y: 10 })).toBe(cannon);
+    expect(editor.village.occupantAt({ x: 8, y: 10 })).toBe(wall);
+    expect(editor.village.occupantAt({ x: 12, y: 10 })).toBeUndefined();
+
+    editor.undo();
+    expect(editor.village.occupantAt({ x: 9, y: 10 })).toBe(wall);
+    expect(editor.village.occupantAt({ x: 12, y: 10 })).toBe(cannon);
+  });
+
+  it("rolls back entirely when any destination hits an unselected entity", () => {
+    const editor = makeEditor();
+    editor.addBuilding("cannon", { x: 10, y: 10 });
+    editor.addBuilding("cannon", { x: 13, y: 10 });
+    editor.addWall({ x: 0, y: 0 });
+    const [a, b] = ids(editor).buildings;
+    const [wall] = ids(editor).walls;
+    const before = editor.toSnapshot();
+    const eventsBefore = editor.events.length;
+
+    // A and the wall have valid destinations, but B goes off-grid, so the
+    // whole selection must stay put.
+    const moved = editor.moveEntities(
+      [
+        { id: a!, to: { x: 13, y: 10 } },
+        { id: b!, to: { x: 43, y: 10 } },
+      ],
+      [{ id: wall!, to: { x: 1, y: 0 } }],
+    );
+    expect(moved.ok).toBe(false);
+    expect(editor.toSnapshot()).toEqual(before);
+    expect(editor.events.length).toBe(eventsBefore);
+    expect(editor.history.undoLabel).toBe("Add wall");
+
+    // Moving only A onto B (unselected) is an overlap.
+    const overlap = editor.moveBuildings([{ id: a!, to: { x: 12, y: 10 } }]);
+    expect(overlap.ok).toBe(false);
+    if (!overlap.ok) expect(overlap.error.kind).toBe("OVERLAP");
+    expect(editor.toSnapshot()).toEqual(before);
+  });
+});
+
 describe("CommandStack history entries", () => {
   it("projects applied and undone commands as labels", () => {
     const editor = makeEditor();
@@ -237,6 +345,34 @@ describe("CommandStack history entries", () => {
 });
 
 describe("VillageEditor persistence", () => {
+  it("does not regenerate ids already present in a loaded snapshot", () => {
+    // Default production id source, as in the web app's autosave restore.
+    const original = VillageEditor.forGridSize(44, createTestCatalog(), 8);
+    original.addBuilding("cannon", { x: 10, y: 10 });
+    original.addWall({ x: 0, y: 0 });
+    const snapshot = original.toSnapshot();
+
+    const restored = VillageEditor.forGridSize(44, createTestCatalog(), 8);
+    expect(restored.load(snapshot).ok).toBe(true);
+
+    const added = restored.addBuilding("cannon", { x: 20, y: 20 });
+    expect(added.ok).toBe(true);
+    const wall = restored.addWall({ x: 1, y: 0 });
+    expect(wall.ok).toBe(true);
+    const all = [
+      ...restored.village.listBuildings().map((b) => b.id),
+      ...restored.village.listWalls().map((w) => w.id),
+    ];
+    expect(new Set(all).size).toBe(4);
+
+    // Undo/redo of the new add keeps its id stable.
+    const id = added.ok ? added.value : undefined;
+    restored.undo();
+    restored.undo();
+    restored.redo();
+    expect(restored.village.getBuilding(id!)).toBeDefined();
+  });
+
   it("saves and loads a snapshot", () => {
     const editor = makeEditor();
     editor.addBuilding("cannon", { x: 10, y: 10 });

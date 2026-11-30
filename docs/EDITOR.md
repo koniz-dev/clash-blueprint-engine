@@ -69,14 +69,16 @@ a Vue or Svelte hook, a CLI, or tests with no change to the core.
   with a grab cursor).
 - **Direct manipulation**: in the Select tool, **drag a building** to move it —
   a live dashed ghost previews the destination and the drop commits as **one**
-  undoable command (a multi-selection moves together as one `MacroCommand`).
+  undoable command (a multi-selection moves together as one `MoveSelectionCommand`).
   **Arrow keys** nudge the selection one tile at a time. Empty-space drag still
   draws a marquee; hold **Space** to pan.
 - **Selectable & movable walls**: walls are selected (click or marquee),
   highlighted, **dragged / arrow-nudged**, and deleted through the same
   selection + command path as buildings. A mixed building + wall gesture is one
   atomic, undoable step (`MoveWallCommand` preserves the wall's id; the facade's
-  `moveEntities` builds one `MacroCommand`).
+  `moveEntities` builds one `MoveSelectionCommand`, which validates the whole
+  destination set against occupancy excluding the selection, so adjacent
+  selected entities can shift into each other's vacated tiles).
 - **Drag aids**: while dragging, **alignment guides** appear where the moved
   selection's edges/centres line up with other entities, and a **minimap**
   (top-right) gives an overview of large layouts — click it to recenter the view
@@ -314,8 +316,11 @@ earlier phases built.
 `analyzeAsync` callback (the `AnalyzeAsync` contract). When present, "AI Suggest"
 serializes `{ snapshot, definitions }`, runs the recommendation — which simulates
 attacks from every side — **off the main thread**, and applies the returned
-report. `apps/web` supplies this via a `Worker` (`app/ai.worker.ts` +
-`lib/ai-client.ts`); tests and non-worker hosts fall back to a synchronous run.
+report. A result is discarded if a newer run started, the layout was reset or
+loaded, or the layout changed while the worker was busy, so stale
+recommendations never overwrite current state. `apps/web` supplies this via a
+`Worker` (`app/ai.worker.ts` + `lib/ai-client.ts`); tests and non-worker hosts
+fall back to a synchronous run.
 
 ## End-to-end tests
 
