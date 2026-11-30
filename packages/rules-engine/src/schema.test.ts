@@ -145,3 +145,45 @@ describe("parseRulePack", () => {
     expect(result.ok).toBe(false);
   });
 });
+
+describe("parseBuildingDefinition hitbox bounds", () => {
+  const withHitbox = (hitbox: unknown) =>
+    parseBuildingDefinition({
+      id: "odd",
+      name: "Odd",
+      category: "defense",
+      width: 2,
+      height: 3,
+      minTier: 1,
+      hitbox,
+    });
+
+  it("accepts cells inside the declared footprint", () => {
+    expect(
+      withHitbox([
+        [0, 0],
+        [1, 2],
+      ]).ok,
+    ).toBe(true);
+  });
+
+  it.each([
+    ["negative x", [-1, 0]],
+    ["negative y", [0, -1]],
+    ["x past width", [2, 0]],
+    ["y past height", [0, 3]],
+  ])("rejects a cell with %s", (_label, cell) => {
+    const result = withHitbox([[0, 0], cell]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.issues.join()).toMatch(/hitbox\.1: .*outside/);
+  });
+
+  it("rejects duplicate cells", () => {
+    const result = withHitbox([
+      [1, 1],
+      [1, 1],
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.issues.join()).toMatch(/hitbox\.1: duplicate/);
+  });
+});

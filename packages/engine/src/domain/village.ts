@@ -101,7 +101,7 @@ export class Village {
       return err({ kind: "UNKNOWN_DEFINITION", definitionId: instance.definitionId });
     }
     const footprint = computeFootprint(def, instance.position, instance.rotation);
-    if (!this.grid.containsRect(footprint.bounds)) {
+    if (!this.#fitsGrid(footprint)) {
       return err({ kind: "OUT_OF_BOUNDS", bounds: footprint.bounds });
     }
     const conflicts = this.#conflictingCells(footprint.cells);
@@ -128,7 +128,7 @@ export class Village {
     }
 
     const nextFootprint = computeFootprint(def, position, rotation);
-    if (!this.grid.containsRect(nextFootprint.bounds)) {
+    if (!this.#fitsGrid(nextFootprint)) {
       return err({ kind: "OUT_OF_BOUNDS", bounds: nextFootprint.bounds });
     }
     const conflicts = this.#conflictingCells(nextFootprint.cells, id);
@@ -151,6 +151,77 @@ export class Village {
     this.#index.release(footprint.cells);
     this.#buildings.delete(id);
     return ok(current);
+  }
+
+  /**
+   * Move a set of buildings and walls together, validated against the *final*
+   * occupancy: destinations may land on tiles the selection itself vacates,
+   * but must not hit any unselected occupant, leave the grid, or overlap each
+   * other. Either every entity moves or nothing changes. Rotations are kept.
+   * If an id appears more than once, its last destination wins.
+   */
+  moveEntities(
+    buildingMoves: ReadonlyArray<{ readonly id: BuildingId; readonly to: GridVec }>,
+    wallMoves: ReadonlyArray<{ readonly id: WallId; readonly to: GridVec }>,
+  ): Result<void, EngineError> {
+    interface Plan {
+      readonly from: ReadonlyArray<GridVec>;
+      readonly to: ReadonlyArray<GridVec>;
+      readonly commit: () => void;
+    }
+    const plans = new Map<string, Plan>();
+
+    for (const { id, to } of buildingMoves) {
+      const current = this.#buildings.get(id);
+      if (!current) return err({ kind: "NOT_FOUND", id });
+      const def = this.#catalog.get(current.definitionId);
+      if (!def) return err({ kind: "UNKNOWN_DEFINITION", definitionId: current.definitionId });
+      const next = computeFootprint(def, to, current.rotation);
+      if (!this.#fitsGrid(next)) {
+        return err({ kind: "OUT_OF_BOUNDS", bounds: next.bounds });
+      }
+      plans.set(id, {
+        from: computeFootprint(def, current.position, current.rotation).cells,
+        to: next.cells,
+        commit: () => this.#buildings.set(id, { ...current, position: to }),
+      });
+    }
+    for (const { id, to } of wallMoves) {
+      const current = this.#walls.get(id);
+      if (!current) return err({ kind: "NOT_FOUND", id });
+      if (!this.grid.containsTile(to)) {
+        return err({ kind: "OUT_OF_BOUNDS", bounds: { x: to.x, y: to.y, width: 1, height: 1 } });
+      }
+      plans.set(id, {
+        from: [current.position],
+        to: [to],
+        commit: () => this.#walls.set(id, { ...current, position: to }),
+      });
+    }
+
+    // Validate every destination against unselected occupants and each other.
+    const claimed = new Map<string, string>();
+    const conflicts: GridVec[] = [];
+    for (const [id, plan] of plans) {
+      for (const cell of plan.to) {
+        const occupant = this.#index.occupantAt(cell);
+        const key = TileOccupancyIndex.key(cell.x, cell.y);
+        const claimant = claimed.get(key);
+        if ((occupant !== undefined && !plans.has(occupant)) || (claimant && claimant !== id)) {
+          conflicts.push(cell);
+        }
+        claimed.set(key, id);
+      }
+    }
+    if (conflicts.length > 0) return err({ kind: "OVERLAP", cells: conflicts });
+
+    // Commit: vacate every old footprint first, then occupy the new ones.
+    for (const plan of plans.values()) this.#index.release(plan.from);
+    for (const [id, plan] of plans) {
+      this.#index.occupy(id, plan.to);
+      plan.commit();
+    }
+    return ok(undefined);
   }
 
   // --- Wall mutations -----------------------------------------------------
@@ -235,6 +306,18 @@ export class Village {
   }
 
   // --- Internals ----------------------------------------------------------
+
+  /**
+   * Whether a footprint lies wholly on the grid. Checks the occupied cells as
+   * well as the declared bounds, so a malformed custom hitbox (cells outside
+   * its bounding box) can never index off-grid tiles.
+   */
+  #fitsGrid(footprint: Footprint): boolean {
+    return (
+      this.grid.containsRect(footprint.bounds) &&
+      footprint.cells.every((cell) => this.grid.containsTile(cell))
+    );
+  }
 
   #conflictingCells(cells: ReadonlyArray<GridVec>, ignoreId?: string): GridVec[] {
     const conflicts: GridVec[] = [];

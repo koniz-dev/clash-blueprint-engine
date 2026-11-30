@@ -30,7 +30,31 @@ export const buildingDefinitionSchema = z
     hitpoints: z.number().positive().optional(),
     damagePerSecond: z.number().nonnegative().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((def, ctx) => {
+    // Hitbox cells are relative to the unrotated bounding box: every cell must
+    // fall inside `width × height` and appear once, or the engine's in-bounds
+    // and occupancy invariants could be violated after placement.
+    const seen = new Set<string>();
+    def.hitbox?.forEach(([x, y], i) => {
+      if (x < 0 || y < 0 || x >= def.width || y >= def.height) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hitbox", i],
+          message: `cell [${x}, ${y}] lies outside the ${def.width}×${def.height} footprint`,
+        });
+      }
+      const key = `${x},${y}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["hitbox", i],
+          message: `duplicate cell [${x}, ${y}]`,
+        });
+      }
+      seen.add(key);
+    });
+  });
 
 export const buildingAllowanceSchema = z
   .object({

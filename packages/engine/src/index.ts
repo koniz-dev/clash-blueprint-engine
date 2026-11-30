@@ -45,4 +45,9 @@ export { AddWallCommand, type AddWallParams } from "./application/commands/add-w
 export { RemoveWallCommand, type RemoveWallParams } from "./application/commands/remove-wall.js";
 export { MoveWallCommand, type MoveWallParams } from "./application/commands/move-wall.js";
 export { MacroCommand } from "./application/commands/macro.js";
+export {
+  MoveSelectionCommand,
+  type MoveSelectionParams,
+  type SelectionMoves,
+} from "./application/commands/move-selection.js";
 export { VillageEditor, type VillageEditorOptions } from "./application/village-editor.js";
