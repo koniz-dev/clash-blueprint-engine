@@ -47,7 +47,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@storybook/react": "^10.6.8",
+    "@storybook/react": "^11.0.0",
     "@storybook/react-vite": "^10.6.8",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
