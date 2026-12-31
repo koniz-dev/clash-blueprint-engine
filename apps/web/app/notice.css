@@ -1,0 +1,13 @@
+/* Sits in the empty right side of the event log strip. */
+.web-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 6px;
+  z-index: 1;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.web-notice a {
+  color: inherit;
+}

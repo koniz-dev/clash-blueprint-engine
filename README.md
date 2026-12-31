@@ -57,6 +57,9 @@ GitHub Actions workflow running all of it.
   facade — **no game logic in components**.
 - `examples/pipeline` — an end-to-end integration test over the real `data/`.
 
+**[Try the editor in your browser](https://koniz-dev.github.io/clash-blueprint-engine/editor/)**:
+choose _Open → Starter Base (TH8)_ to load a sample layout.
+
 The **generated API reference** is published to GitHub Pages:
 **<https://koniz-dev.github.io/clash-blueprint-engine/>** (run it locally with
 `pnpm docs:api`).

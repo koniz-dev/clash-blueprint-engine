@@ -1,5 +1,10 @@
+// Set when building the static demo for GitHub Pages, which is served from a
+// sub-path. Unset for local development and the regular build.
+const demoBasePath = process.env.DEMO_BASE_PATH;
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(demoBasePath ? { output: "export", basePath: demoBasePath, trailingSlash: true } : {}),
   reactStrictMode: true,
   // Next 16's on-screen Dev Tools button ("Open Next.js Dev Tools") otherwise
   // collides with the editor's own "Open" menu in tests and overlays the canvas.

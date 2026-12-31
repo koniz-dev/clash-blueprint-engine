@@ -11,6 +11,8 @@ until a tagged release is cut.
 
 ### Added
 
+- **Live editor demo** on GitHub Pages at `/editor/`, built as a static export next
+  to the API docs.
 - **Undo-history panel** with click-to-jump, over a read-only
   `CommandStack.entries` projection. (U3a)
 - **glTF 2.0 exporter** (`createGltfExporter`, behind the `Exporter` port) — export

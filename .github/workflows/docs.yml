@@ -1,4 +1,4 @@
-name: API Docs
+name: Demo and API Docs
 
 on:
   push:
@@ -29,6 +29,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build API docs (TypeDoc → docs/api)
         run: pnpm docs:api
+      - name: Build the editor demo (→ docs/api/editor)
+        run: |
+          pnpm --filter @clash/web build
+          cp -r apps/web/out docs/api/editor
+        env:
+          DEMO_BASE_PATH: /clash-blueprint-engine/editor
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
