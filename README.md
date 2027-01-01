@@ -17,8 +17,8 @@ browser API**, so the same domain logic runs on web, CLI, desktop and mobile.
 
 ## Status
 
-**All 7 phases complete and green** — plus every roadmap follow-up. ✅ · **103
-unit tests** + **3 Playwright e2e**, strict `tsc` clean, ESLint + Prettier clean,
+**All 7 phases complete and green** — plus every roadmap follow-up. ✅ · **262
+unit tests** + **23 Playwright e2e**, strict `tsc` clean, ESLint + Prettier clean,
 `turbo run build` (tsup `.d.ts` for every package + `next build`) + Storybook
 build passing, and **CI** wired. The framework-free engine now has a Next.js +
 Konva editor wrapped around it — with zero game logic in React.
